@@ -1,0 +1,17 @@
+name: Lovecký deník
+version: "0.1.0"
+slug: lovecky_denik
+description: Osobní evidence plomb a úlovků, mapa honitby a objednávka SVS pro divočáky
+url: https://github.com/Lukas242/ha-hunting-diary
+arch:
+  - aarch64
+  - amd64
+init: false
+startup: application
+boot: auto
+ingress: true
+ingress_port: 8099
+ingress_stream: false
+panel_icon: mdi:deer
+panel_title: Lovecký deník
+backup: hot
