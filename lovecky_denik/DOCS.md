@@ -6,7 +6,7 @@ Osobní evidence plomb a úlovků pro myslivce. Běží jako aplikace (dříve d
 - úlovky s fotkou; místo se převezme z polohy ve fotce a jde upravit v mapě
 - věkové kategorie podle vyhlášky č. 553/2004 Sb., pohlaví, hmotnost vyvrženého kusu, druh lovu, využití
 - filtry a vyhledávání v celé historii, přehledy podle mysliveckých let
-- mapa úlovků na letecké mapě ČÚZK s hranicemi honiteb ÚHÚL
+- mapa úlovků na letecké mapě ČÚZK
 - u divočáka objednávka SVS (vzor č. 7) v PDF přesně podle formuláře, včetně podpisu
 - import z excelového exportu eMyslivosti, export do Excelu
 

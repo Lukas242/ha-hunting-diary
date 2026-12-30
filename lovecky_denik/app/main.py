@@ -18,7 +18,7 @@ from PIL import Image, ImageOps
 from . import importer, svs_pdf
 from .species import SPECIES_BY_KOD, DRUHY_LOVU, VYUZITI, meta
 
-VERSION = "0.1.0"
+VERSION = "0.1.1"
 DATA = os.environ.get("DATA_DIR", "/data")
 PHOTOS = os.path.join(DATA, "photos")
 DB_PATH = os.path.join(DATA, "lovecky_denik.db")
@@ -93,6 +93,8 @@ def db():
 
 with db() as _c:
     _c.executescript(SCHEMA)
+    # stavy s výsledkem vyšetření byly zrušeny ve verzi 0.1.1
+    _c.execute("UPDATE ulovky SET vzorek_stav='odevzdano' WHERE vzorek_stav IN ('negativni','pozitivni')")
 
 
 def now():
@@ -300,26 +302,6 @@ def smaz_plombu(pid: int):
 
 # ---------- fotky ----------
 
-def _gps_from_exif(img):
-    try:
-        exif = img.getexif()
-        gps = exif.get_ifd(0x8825)
-        if not gps:
-            return None, None
-
-        def conv(v, ref):
-            d, m, s = [float(x) for x in v]
-            val = d + m / 60 + s / 3600
-            return -val if ref in ("S", "W") else val
-        lat = conv(gps[2], gps.get(1, "N"))
-        lon = conv(gps[4], gps.get(3, "E"))
-        if lat == 0 and lon == 0:
-            return None, None
-        return round(lat, 7), round(lon, 7)
-    except Exception:
-        return None, None
-
-
 def _datetime_from_exif(img):
     try:
         exif = img.getexif()
@@ -340,7 +322,6 @@ async def nahraj_foto(soubor: UploadFile = File(...)):
         img.load()
     except Exception:
         raise ValueError("Fotku se nepodařilo načíst (podporováno JPEG, PNG, WebP).")
-    lat, lon = _gps_from_exif(img)
     datum, cas = _datetime_from_exif(img)
     img = ImageOps.exif_transpose(img).convert("RGB")
     name = uuid.uuid4().hex
@@ -349,7 +330,7 @@ async def nahraj_foto(soubor: UploadFile = File(...)):
     big.save(os.path.join(PHOTOS, name + ".jpg"), "JPEG", quality=85)
     img.thumbnail((360, 360))
     img.save(os.path.join(PHOTOS, name + "_t.jpg"), "JPEG", quality=80)
-    return {"foto": name, "lat": lat, "lon": lon, "datum": datum, "cas": cas}
+    return {"foto": name, "datum": datum, "cas": cas}
 
 
 @app.get("/api/foto/{name}")
@@ -503,6 +484,10 @@ def svs(uid: int, datum: str | None = None):
     d = dt.date.fromisoformat(datum) if datum else dt.date.today()
     pdf = svs_pdf.vytvor_pdf(SABLONA, profil, u["plomba"], f"{d.day}.{d.month}.{d.year}",
                              u["svs_poznamka"], PODPIS)
+    if u["vzorek_stav"] in (None, "ceka", "neodevzdava"):
+        with db() as con:
+            con.execute("UPDATE ulovky SET vzorek_stav='odevzdano', vzorek_datum=?, upraveno=? WHERE id=?",
+                        (d.isoformat(), now(), uid))
     name = f"Objednavka SVS {u['plomba']}.pdf"
     return Response(pdf, media_type="application/pdf",
                     headers={"Content-Disposition": f'inline; filename="{name}"'})

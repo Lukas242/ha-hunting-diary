@@ -77,8 +77,8 @@ function popisKusu(u) {
 }
 function vzorekBadge(u) {
   if (u.druh !== 'prase' || !u.vzorek_stav) return '';
-  const cls = {ceka:'warn', odevzdano:'ok', negativni:'ok', pozitivni:'bad', import:'mute', neodevzdava:'mute'}[u.vzorek_stav] || 'mute';
-  const t = {ceka:'Vzorek čeká', odevzdano:'Odevzdáno', negativni:'Negativní', pozitivni:'POZITIVNÍ', import:'Archiv', neodevzdava:'Bez vzorku'}[u.vzorek_stav];
+  const cls = {ceka:'warn', odevzdano:'ok', import:'mute', neodevzdava:'mute'}[u.vzorek_stav] || 'mute';
+  const t = {ceka:'Vzorek čeká', odevzdano:'Odevzdáno', import:'Archiv', neodevzdava:'Bez vzorku'}[u.vzorek_stav];
   return `<span class="badge ${cls}">${t}</span>`;
 }
 const enabledDruhy = () => { const sel = S.nast.druhy; return S.meta.druhy.filter(d => !sel || !sel.length || sel.includes(d.kod)); };
@@ -91,15 +91,12 @@ function baseLayers() {
     {maxZoom: 20, maxNativeZoom: 17, attribution: 'ZTM © ČÚZK'});
   const osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',
     {maxZoom: 20, maxNativeZoom: 19, attribution: '© OpenStreetMap'});
-  const hon = L.tileLayer.wms('https://geoportal.uhul.cz/wms_mysl/service.svc/get', {
-    layers: 'Honitby_hranice,Honitby_nazev_1,Honitby_kod_1,Honitby_nazev_2,Honitby_kod_2,Honitby_nazev_3,Honitby_kod_3',
-    format: 'image/png', transparent: true, version: '1.3.0', attribution: 'Honitby © ÚHÚL'});
-  return {orto, ztm, osm, hon};
+  return {orto, ztm, osm};
 }
 function makeMap(el, opts = {}) {
   const L_ = baseLayers();
-  const map = L.map(el, {zoomControl: true, layers: [L_.orto, L_.hon], ...opts});
-  L.control.layers({'Letecká': L_.orto, 'Topografická': L_.ztm, 'OpenStreetMap': L_.osm}, {'Hranice honiteb': L_.hon}).addTo(map);
+  const map = L.map(el, {zoomControl: true, layers: [L_.orto], ...opts});
+  L.control.layers({'Letecká': L_.orto, 'Topografická': L_.ztm, 'OpenStreetMap': L_.osm}).addTo(map);
   L.control.scale({imperial: false}).addTo(map);
   S.maps.push(map);
   return map;
@@ -303,6 +300,12 @@ function viewDetail(id) {
         Object.assign(u, nu); toast('Uloženo'); viewDetail(u.id);
       } catch (e) { toast(e.message, true); }
     };
+    // vytvořením objednávky se vzorek označí jako odevzdaný – obnovit detail
+    $('#svs-pdf').onclick = () => [1000, 3000, 8000].forEach(ms => setTimeout(async () => {
+      if (location.hash !== '#/ulovek/' + u.id) return;
+      const nu = await api('ulovky/' + u.id);
+      if (nu.vzorek_stav !== u.vzorek_stav) { u.vzorek_stav = nu.vzorek_stav; await reload(); viewDetail(u.id); }
+    }, ms));
     const od = $('#svs-odevzdano'); if (od) od.onclick = () => setStav('odevzdano', isoToday());
     $('#svs-stav').onchange = e => setStav(e.target.value, e.target.value === 'odevzdano' && !u.vzorek_datum ? isoToday() : undefined);
   }
@@ -352,7 +355,6 @@ function viewForm(id) {
           <h3>Vzorek pro SVS (bránice a pírko)</h3>
           <div class="field"><select id="vzorek">${S.meta.vzorek_stavy.map(s => `<option value="${s.kod}" ${s.kod === (u.vzorek_stav || 'ceka') ? 'selected' : ''}>${s.nazev}</option>`).join('')}</select></div>
           <div class="field" style="margin:0"><label for="svs-pozn">Doplnit do objednávky (např. ACH)</label><input id="svs-pozn" maxlength="14" value="${esc(u.svs_poznamka || '')}"></div>
-          <div id="prodej-note"></div>
         </div>
         <div class="field"><label for="poznamka">Poznámka</label><textarea id="poznamka">${esc(u.poznamka || '')}</textarea></div>
       </div>
@@ -388,11 +390,9 @@ function viewForm(id) {
     if (u.kategorie && !kats.some(k => k.kod === u.kategorie)) u.kategorie = null;
     $('#kat').innerHTML = kats.map(k => `<button class="chip ${k.kod === u.kategorie ? 'on' : ''}" data-k="${k.kod}">${esc(k.nazev)}</button>`).join('');
     $$('#kat [data-k]').forEach(b => b.onclick = () => { u.kategorie = u.kategorie === b.dataset.k ? null : b.dataset.k; render(); });
-    $('#prodej-note').innerHTML = $('#vyuziti').value === 'prodej' ? '<div class="note warn" style="margin-top:8px">Prodává-li se kus do zvěřinového závodu, vzorek odebírá závod – lovec ho neodevzdává.</div>' : '';
   };
   $$('#druhy [data-druh]').forEach(b => b.onclick = () => { u.druh = b.dataset.druh; render(); });
   $$('#pohlavi [data-p]').forEach(b => b.onclick = () => { u.pohlavi = b.dataset.p; render(); });
-  $('#vyuziti').onchange = render;
   $('#datum').oninput = $('#cas').oninput = () => dateTouched = true;
   $('#plomba').onchange = e => { $('#plomba-jina').hidden = e.target.value !== '__jina'; };
   render();
@@ -425,11 +425,8 @@ function viewForm(id) {
       u.foto = r.foto;
       $('#foto-box').innerHTML = `<img class="photo" src="api/foto/${r.foto}" alt="">`;
       $('#foto-del').hidden = false;
-      const notes = [];
-      if (r.lat) { setPos(r.lat, r.lon, true); notes.push('Místo převzato z fotky – zkontrolujte ho v mapě.'); }
-      else notes.push('Fotka neobsahuje polohu, místo zadejte v mapě.');
-      if (r.datum && !dateTouched) { $('#datum').value = r.datum; $('#cas').value = r.cas || ''; notes.push(`Datum a čas převzaty z fotky (${fmtDate(r.datum)} ${r.cas || ''}).`); }
-      $('#foto-note').innerHTML = `<div class="note ${r.lat ? '' : 'warn'}">${esc(notes.join(' '))}</div>`;
+      $('#foto-note').innerHTML = r.datum && !dateTouched ? `<div class="note">${esc(`Datum a čas převzaty z fotky (${fmtDate(r.datum)} ${r.cas || ''}).`)}</div>` : '';
+      if (r.datum && !dateTouched) { $('#datum').value = r.datum; $('#cas').value = r.cas || ''; }
     } catch (err) { $('#foto-note').innerHTML = `<div class="note bad">${esc(err.message)}</div>`; }
   };
   $('#foto-del').onclick = () => { u.foto = null; $('#foto-box').innerHTML = ''; $('#foto-del').hidden = true; $('#foto-note').innerHTML = ''; };

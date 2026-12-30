@@ -87,8 +87,6 @@ VYUZITI = [
 VZOREK_STAVY = [
     ("ceka", "Čeká na odevzdání"),
     ("odevzdano", "Odevzdáno"),
-    ("negativni", "Výsledek negativní"),
-    ("pozitivni", "Výsledek pozitivní"),
     ("import", "Odevzdáno (import)"),
     ("neodevzdava", "Neodevzdává se"),
 ]
